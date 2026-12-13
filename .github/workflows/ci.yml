@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run pytest suite
+        run: pytest -v
+
+  docker-smoke-test:
+    needs: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t langgraph-mcp-career-agent:ci .
+
+      - name: Run container and verify /health + /agent/run
+        run: |
+          docker run -d --name career-agent-ci -p 7860:7860 langgraph-mcp-career-agent:ci
+          trap "docker rm -f career-agent-ci" EXIT
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:7860/health; then
+              echo ""
+              echo "Health check passed!"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:7860/health | grep -q '"status":"ok"'
+          curl -sf -X POST http://127.0.0.1:7860/agent/run \
+            -H "Content-Type: application/json" \
+            -d '{"jd_text":"Role: AI Engineer. Python, FastAPI, LangGraph, Docker.","resume_text":"Built Python FastAPI and LangGraph microservices with Docker reducing latency by 40%."}' \
+            | grep -q '"status":"COMPLETED"'
+          echo "Container /agent/run smoke test passed!"
