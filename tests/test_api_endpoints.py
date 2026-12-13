@@ -184,3 +184,35 @@ def test_agent_run_all_terminal_and_interrupt_statuses(jd_text, resume_text, exp
     resp = client.post("/agent/run", json={"jd_text": jd_text, "resume_text": resume_text, "max_retries": 1})
     assert resp.status_code == 200
     assert resp.json()["status"] == expected_status
+
+
+@pytest.mark.parametrize("bad_resume_body", [{}, {"approved": "not_a_bool_list", "feedback": 123}, {"feedback": "ok"}])
+def test_agent_resume_validation_422(bad_resume_body):
+    resp = client.post("/agent/resume/any-thread-id", json=bad_resume_body)
+    assert resp.status_code == 422
+
+
+def test_mcp_call_http_batch_request():
+    resp = client.post(
+        "/mcp/call",
+        json=[
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        ],
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert isinstance(body, list) and len(body) == 2
+
+
+@pytest.mark.parametrize("metric_key", ["total_runs", "completed", "awaiting_human", "rejected", "mcp_tool_calls", "avg_latency_ms"])
+def test_metrics_has_expected_keys(metric_key):
+    data = client.get("/metrics").json()
+    assert metric_key in data
+    assert isinstance(data[metric_key], (int, float))
+
+
+@pytest.mark.parametrize("health_key", ["status", "version", "engine", "mcp_tools"])
+def test_health_has_expected_keys(health_key):
+    data = client.get("/health").json()
+    assert health_key in data
